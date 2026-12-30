@@ -188,8 +188,14 @@ class MicInjector(private val context: Context) {
         // Android 16 rejects that track because it is created under the wrong
         // package name. Rebuild it with the same routing attributes as the shell.
         check(Build.VERSION.SDK_INT >= 34) { "the injection track could not be created" }
-        val attributes = source.audioAttributes
+        // getAudioAttributes() throws on a failed track, so read the field.
+        val attributes = listOf("mConfiguredAudioAttributes", "mAttributes").firstNotNullOfOrNull { name ->
+            runCatching {
+                AudioTrack::class.java.getDeclaredField(name).apply { isAccessible = true }.get(source) as AudioAttributes?
+            }.getOrNull()
+        }
         source.release()
+        checkNotNull(attributes) { "cannot read the injection routing" }
         val minimum = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val own = AudioTrack.Builder()
             .setAudioAttributes(attributes)
