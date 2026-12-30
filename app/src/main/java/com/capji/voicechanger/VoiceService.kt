@@ -22,7 +22,17 @@ class VoiceService : Service() {
         val action = intent?.action
         // startForeground must be called for every startForegroundService.
         val foreground = runCatching { goForeground() }.isSuccess
-        if (!foreground || action == null || action == ACTION_STOP || !VoiceController.onServiceStart()) {
+        if (!foreground || action == null || action == ACTION_STOP) {
+            shutdown()
+            return START_NOT_STICKY
+        }
+        if (action == ACTION_GAME) {
+            VoiceController.startInjection()
+            return START_NOT_STICKY
+        }
+        val state = VoiceController.state.value
+        // In game mode the microphone already belongs to the injector.
+        if (!state.game && !state.gameStarting && !VoiceController.onServiceStart()) {
             shutdown()
             return START_NOT_STICKY
         }
@@ -86,6 +96,7 @@ class VoiceService : Service() {
         const val ACTION_START = "com.capji.voicechanger.START"
         const val ACTION_STOP = "com.capji.voicechanger.STOP"
         const val ACTION_WIDGET = "com.capji.voicechanger.WIDGET"
+        const val ACTION_GAME = "com.capji.voicechanger.GAME"
         private const val CHANNEL = "voice"
     }
 }

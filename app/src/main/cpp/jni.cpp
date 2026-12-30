@@ -12,6 +12,11 @@ static AudioEngine& engine() {
     return e;
 }
 
+static VoiceChain& injectChain() {
+    static VoiceChain c;
+    return c;
+}
+
 static Params toParams(JNIEnv* env, jfloatArray a) {
     Params p = kPresets[0];
     const int n = std::min<int>(env->GetArrayLength(a), kParamCount);
@@ -71,4 +76,15 @@ JNI(jfloat, offlineHotSwapPeak)(JNIEnv*, jobject) {
         }
     }
     return peak;
+}
+
+JNI(void, chainPrepare)(JNIEnv*, jobject, jfloat rate) { injectChain().prepare(rate); }
+JNI(void, chainSetParams)(JNIEnv* env, jobject, jfloatArray a) { injectChain().setParams(toParams(env, a)); }
+JNI(jint, chainLatencySamples)(JNIEnv*, jobject) { return injectChain().latencySamples(); }
+JNI(jfloat, chainF0)(JNIEnv*, jobject) { return injectChain().detectedF0(); }
+
+JNI(void, chainProcess)(JNIEnv* env, jobject, jfloatArray samples) {
+    float* data = env->GetFloatArrayElements(samples, nullptr);
+    injectChain().process(data, env->GetArrayLength(samples));
+    env->ReleaseFloatArrayElements(samples, data, 0);
 }

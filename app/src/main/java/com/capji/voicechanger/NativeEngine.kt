@@ -20,4 +20,11 @@ object NativeEngine {
     external fun presetCount(): Int
     external fun presetParams(index: Int): FloatArray
     external fun offlineHotSwapPeak(): Float
+
+    // A second DSP chain without audio streams, used by the game mode process.
+    external fun chainPrepare(sampleRate: Float)
+    external fun chainSetParams(params: FloatArray)
+    external fun chainProcess(samples: FloatArray)
+    external fun chainLatencySamples(): Int
+    external fun chainF0(): Float
 }

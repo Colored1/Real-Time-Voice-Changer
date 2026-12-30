@@ -66,6 +66,7 @@ import com.capji.voicechanger.Param
 import com.capji.voicechanger.UiState
 import com.capji.voicechanger.VoiceController
 import com.capji.voicechanger.VoicePreset
+import com.capji.voicechanger.inject.GameMode
 import java.io.File
 import java.util.Locale
 
@@ -73,7 +74,7 @@ private val Accent = Color(0xFF7C4DFF)
 private val Cyan = Color(0xFF00E5FF)
 private val PanelColor = Color(0xFF151A26)
 
-private enum class Ask { NONE, MIC, OVERLAY, FEEDBACK, SAVE }
+private enum class Ask { NONE, MIC, OVERLAY, FEEDBACK, SAVE, SHIZUKU }
 
 private fun granted(context: Context, permission: String) =
     ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -114,6 +115,18 @@ private fun Studio(state: UiState) {
         else ask = Ask.MIC
     }
 
+    fun startGame() {
+        if (!granted(context, Manifest.permission.RECORD_AUDIO)) {
+            ask = Ask.MIC
+            return
+        }
+        when (GameMode.status()) {
+            GameMode.Status.READY -> VoiceController.requestGame()
+            GameMode.Status.NO_PERMISSION -> GameMode.requestPermission { if (it) VoiceController.requestGame() }
+            GameMode.Status.NOT_RUNNING -> ask = Ask.SHIZUKU
+        }
+    }
+
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -130,12 +143,15 @@ private fun Studio(state: UiState) {
 
         MeterCard(state)
 
+        GameCard(state) { if (state.game) VoiceController.requestStop() else startGame() }
+
         Button(
+            enabled = !state.game && !state.gameStarting,
             onClick = { if (state.running) VoiceController.requestStop() else startEngine(false) },
             modifier = Modifier.fillMaxWidth().height(56.dp),
             colors = ButtonDefaults.buttonColors(containerColor = if (state.running) Color(0xFFE53958) else Accent),
         ) {
-            Text(if (state.running) t("■  إيقاف", "■  Stop") else t("▶  تشغيل", "▶  Start"), fontSize = 18.sp)
+            Text(if (state.running) t("■  إيقاف التجربة", "■  Stop preview") else t("▶  تجربة الصوت لنفسي", "▶  Preview for myself"), fontSize = 18.sp)
         }
         if (state.error) {
             Text(
@@ -158,7 +174,7 @@ private fun Studio(state: UiState) {
                         fontSize = 12.sp, color = Color.Gray,
                     )
                 }
-                Switch(checked = state.monitor, onCheckedChange = { on ->
+                Switch(checked = state.monitor, enabled = !state.game, onCheckedChange = { on ->
                     if (on && !state.headset) ask = Ask.FEEDBACK else VoiceController.setMonitor(on)
                 })
             }
@@ -197,16 +213,6 @@ private fun Studio(state: UiState) {
         }
 
         if (state.recordings.isNotEmpty()) Recordings(state)
-
-        Text(
-            t(
-                "ملاحظة: أندرويد لا يسمح لأي تطبيق بتمرير صوته إلى ميكروفون الألعاب أو المكالمات. " +
-                    "لاستخدام صوتك المغيَّر في تطبيق آخر سجّل المقطع وشاركه.",
-                "Note: Android does not let an app feed its audio into another app's microphone " +
-                    "(games, calls). To use your new voice elsewhere, record a clip and share it.",
-            ),
-            fontSize = 12.sp, color = Color.Gray,
-        )
     }
 
     when (ask) {
@@ -237,8 +243,73 @@ private fun Studio(state: UiState) {
             t("تشغيل رغم ذلك", "Enable anyway"), t("إلغاء", "Cancel"), { ask = Ask.NONE },
         ) { VoiceController.setMonitor(true) }
         Ask.SAVE -> SaveDialog(state.arabic) { ask = Ask.NONE }
+        Ask.SHIZUKU -> Confirm(
+            t("تجهيز وضع الألعاب (مرة واحدة)", "Set up game mode (once)"),
+            t(
+                "١) ثبّت تطبيق Shizuku من متجر Play.\n" +
+                    "٢) الإعدادات ← حول الهاتف ← اضغط «رقم الإصدار» ٧ مرات.\n" +
+                    "٣) اتصل بشبكة واي فاي، وفي «خيارات المطور» فعّل «تصحيح الأخطاء اللاسلكي».\n" +
+                    "٤) في Shizuku اضغط «الاقتران»، ثم في تصحيح الأخطاء اللاسلكي اختر «الاقتران برمز» وأدخل الرمز في إشعار Shizuku.\n" +
+                    "٥) في Shizuku اضغط «بدء».\n" +
+                    "٦) ارجع هنا واضغط زر وضع الألعاب ووافق.\n\n" +
+                    "ملاحظة: بعد إعادة تشغيل الهاتف كرّر الخطوة ٥ فقط.",
+                "1) Install Shizuku from Google Play.\n" +
+                    "2) Settings > About phone > tap 'Build number' 7 times.\n" +
+                    "3) Join Wi-Fi, then enable 'Wireless debugging' in Developer options.\n" +
+                    "4) In Shizuku tap 'Pairing', choose 'Pair device with pairing code' and type the code in Shizuku's notification.\n" +
+                    "5) Tap 'Start' in Shizuku.\n" +
+                    "6) Come back, tap the game mode button and allow.\n\n" +
+                    "After a phone restart only step 5 is needed.",
+            ),
+            t("فتح Shizuku", "Open Shizuku"), t("إغلاق", "Close"), { ask = Ask.NONE },
+        ) { openShizuku(context) }
         Ask.NONE -> Unit
     }
+}
+
+@Composable
+private fun GameCard(state: UiState, toggle: () -> Unit) {
+    fun t(ar: String, en: String) = if (state.arabic) ar else en
+    Panel {
+        Text(t("🎮 وضع الألعاب والمكالمات", "🎮 Games and calls mode"), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text(
+            if (state.game) {
+                t("يعمل ✅ الآن افتح اللعبة وافتح المايك. سيسمعون الصوت المختار.",
+                    "On ✅ Open your game and turn on its mic. They hear the selected voice.")
+            } else {
+                t("يجعل الألعاب تسمع صوتك المغيَّر. يحتاج تطبيق Shizuku (بدون روت) وأندرويد 10 أو أحدث.",
+                    "Lets games hear your changed voice. Needs the Shizuku app (no root) and Android 10+.")
+            },
+            fontSize = 13.sp, color = Color.Gray,
+        )
+        Button(
+            onClick = toggle,
+            enabled = !state.gameStarting,
+            modifier = Modifier.fillMaxWidth().height(56.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = if (state.game) Color(0xFFE53958) else Color(0xFF00A86B)),
+        ) {
+            Text(
+                when {
+                    state.gameStarting -> t("جارٍ التشغيل…", "Starting…")
+                    state.game -> t("■  إيقاف وضع الألعاب", "■  Stop game mode")
+                    else -> t("🎮  تشغيل وضع الألعاب", "🎮  Start game mode")
+                },
+                fontSize = 18.sp,
+            )
+        }
+        state.gameError?.let {
+            Text(
+                t("لم يعمل وضع الألعاب. صوّر هذه الرسالة: ", "Game mode failed: ") + it,
+                color = Color(0xFFFF8A80), fontSize = 12.sp,
+            )
+        }
+    }
+}
+
+private fun openShizuku(context: Context) {
+    val intent = context.packageManager.getLaunchIntentForPackage(GameMode.SHIZUKU_PACKAGE)
+        ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=${GameMode.SHIZUKU_PACKAGE}"))
+    runCatching { context.startActivity(intent) }
 }
 
 @Composable
@@ -257,7 +328,7 @@ private fun MeterCard(state: UiState) {
                 )
             }
         }
-        val latency = if (state.running) "%.0f ms".format(Locale.US, meter.latencyMs) else "— ms"
+        val latency = if (state.running || state.game) "%.0f ms".format(Locale.US, meter.latencyMs) else "— ms"
         val pitch = if (meter.f0 > 0f) "%.0f Hz".format(Locale.US, meter.f0) else "—"
         Row {
             Text("Latency: $latency", Modifier.weight(1f), color = Cyan, fontSize = 13.sp)
@@ -365,7 +436,7 @@ private fun Confirm(
     AlertDialog(
         onDismissRequest = close,
         title = { Text(title) },
-        text = { Text(text) },
+        text = { Text(text, Modifier.verticalScroll(rememberScrollState())) },
         confirmButton = { TextButton(onClick = { close(); action() }) { Text(yes) } },
         dismissButton = { TextButton(onClick = close) { Text(no) } },
     )

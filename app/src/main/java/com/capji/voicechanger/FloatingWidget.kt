@@ -111,10 +111,12 @@ class FloatingWidget(private val context: Context, private val onClose: () -> Un
             }
         }
         val hear = if (state.arabic) "السماع الفوري" else "Live monitor"
-        row("🎧  $hear: ${if (state.monitor) "✓" else "✗"}", false) {
-            // Never start a feedback loop from the bubble.
-            VoiceController.setMonitor(!state.monitor && state.headset)
-            fill()
+        if (!state.game) {
+            row("🎧  $hear: ${if (state.monitor) "✓" else "✗"}", false) {
+                // Never start a feedback loop from the bubble.
+                VoiceController.setMonitor(!state.monitor && state.headset)
+                fill()
+            }
         }
         row(if (state.arabic) "✖  إخفاء الزر" else "✖  Hide button", false, onClose)
     }

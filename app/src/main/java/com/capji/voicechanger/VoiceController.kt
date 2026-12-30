@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import com.capji.voicechanger.inject.GameMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,9 @@ data class UiState(
     val widgetVisible: Boolean = false,
     val recordings: List<File> = emptyList(),
     val error: Boolean = false,
+    val game: Boolean = false,
+    val gameStarting: Boolean = false,
+    val gameError: String? = null,
 )
 
 data class Meter(
@@ -83,7 +87,7 @@ object VoiceController {
 
     fun select(id: String) {
         val preset = _state.value.presets.find { it.id == id } ?: return
-        NativeEngine.setParams(preset.params.toFloatArray())
+        applyParams(preset.params)
         _state.update { it.copy(selectedId = id, params = preset.params) }
         prefs.edit().putString("selected", id).apply()
     }
@@ -91,8 +95,14 @@ object VoiceController {
     fun setParam(index: Int, value: Float) {
         val params = _state.value.params.toMutableList()
         params[index] = value
-        NativeEngine.setParams(params.toFloatArray())
+        applyParams(params)
         _state.update { it.copy(params = params) }
+    }
+
+    private fun applyParams(params: List<Float>) {
+        val values = params.toFloatArray()
+        NativeEngine.setParams(values)
+        runCatching { GameMode.service?.setParams(values) }
     }
 
     fun saveCustom(name: String) {
@@ -120,6 +130,55 @@ object VoiceController {
 
     fun requestStop() = send(VoiceService.ACTION_STOP)
 
+    fun requestGame() = send(VoiceService.ACTION_GAME)
+
+    // ---- game mode (other apps hear the changed voice) ----
+
+    fun startInjection() {
+        if (_state.value.game || _state.value.gameStarting) return
+        // Our own preview engine must release the microphone first.
+        if (_state.value.running) stopEngine()
+        _state.update { it.copy(gameStarting = true, gameError = null) }
+        GameMode.start(
+            app, _state.value.params.toFloatArray(),
+            onResult = { error -> main.post { injectionStarted(error) } },
+            onLost = { main.post { injectionLost() } },
+        )
+        main.postDelayed(startTimeout, 15_000)
+    }
+
+    private val startTimeout = Runnable {
+        if (_state.value.gameStarting) injectionStarted("Shizuku did not answer")
+    }
+
+    private fun injectionStarted(error: String) {
+        if (!_state.value.gameStarting) return
+        main.removeCallbacks(startTimeout)
+        if (error.isEmpty()) {
+            _state.update { it.copy(gameStarting = false, game = true) }
+            applyParams(_state.value.params)
+            main.post(poll)
+        } else {
+            GameMode.stop()
+            _state.update { it.copy(gameStarting = false, gameError = error) }
+            requestStop()
+        }
+    }
+
+    private fun injectionLost() {
+        if (!_state.value.game) return
+        _state.update { it.copy(game = false, gameError = "Shizuku stopped") }
+        requestStop()
+    }
+
+    private fun stopEngine() {
+        stopRecording()
+        main.removeCallbacks(poll)
+        NativeEngine.stop()
+        _meter.value = Meter()
+        _state.update { it.copy(running = false) }
+    }
+
     private fun send(action: String) {
         ContextCompat.startForegroundService(app, Intent(app, VoiceService::class.java).setAction(action))
     }
@@ -136,11 +195,10 @@ object VoiceController {
     }
 
     fun onServiceStop() {
-        stopRecording()
-        main.removeCallbacks(poll)
-        NativeEngine.stop()
-        _meter.value = Meter()
-        _state.update { it.copy(running = false, widgetVisible = false) }
+        main.removeCallbacks(startTimeout)
+        if (_state.value.game || _state.value.gameStarting) GameMode.stop()
+        stopEngine()
+        _state.update { it.copy(game = false, gameStarting = false, widgetVisible = false) }
     }
 
     fun setWidgetVisible(visible: Boolean) = _state.update { it.copy(widgetVisible = visible) }
@@ -154,6 +212,12 @@ object VoiceController {
     private var latency = 0f
     private val poll = object : Runnable {
         override fun run() {
+            if (_state.value.game) {
+                val m = runCatching { GameMode.service?.meter() }.getOrNull()
+                if (m != null && m.size > 2) _meter.value = Meter(m.copyOfRange(2, m.size), m[0], m[1])
+                main.postDelayed(this, 80)
+                return
+            }
             if (!_state.value.running) return
             if (ticks++ % 20 == 0) {
                 NativeEngine.restartIfNeeded()
