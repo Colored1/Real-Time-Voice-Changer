@@ -8,7 +8,7 @@ APK=$(adb shell pm path $PKG | head -1 | cut -d: -f2 | tr -d '\r')
 adb shell "CLASSPATH=$APK app_process -Djava.library.path=$(dirname "$APK")/lib/x86_64 /system/bin $PKG.inject.Probe 120" > probe.log 2>&1 &
 for _ in $(seq 40); do grep -q "PROBE READY" probe.log && break; sleep 1; done
 cat probe.log
-adb logcat -d | grep -iE "audio ?policy|AudioService.*polic|MODIFY_AUDIO_ROUTING|createAudioRecord.*(fail|denied)" | tail -15 || true
+adb logcat -d | grep -E "AudioTrack|AudioFlinger|AudioPolicy|APM_|Attribution|audioserver| AppOps|ServiceUtilities" | tail -60 || true
 grep -q "PROBE mic start: ''" probe.log
 grep -q "PROBE READY" probe.log
 OUT=$(adb shell am instrument -w -e injection 1 -e class $PKG.InjectionTest $PKG.test/androidx.test.runner.AndroidJUnitRunner)
