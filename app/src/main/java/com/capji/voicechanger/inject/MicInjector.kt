@@ -178,8 +178,8 @@ class MicInjector(private val context: Context) {
         policyBuilderClass.getMethod("addMix", mixClass).invoke(policyBuilder, mix)
         val built = policyBuilderClass.getMethod("build").invoke(policyBuilder)
 
-        val result = AudioManager::class.java.getMethod("registerAudioPolicyStatic", policyClass)
-            .apply { isAccessible = true }.invoke(null, built) as Int
+        val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        val result = AudioManager::class.java.getMethod("registerAudioPolicy", policyClass).invoke(audio, built) as Int
         check(result == 0) { "this phone does not allow microphone injection (code $result)" }
         policy = built
         return policyClass.getMethod("createAudioTrackSource", mixClass).invoke(built, mix) as AudioTrack?
@@ -194,8 +194,8 @@ class MicInjector(private val context: Context) {
         policy?.let { registered ->
             runCatching {
                 val policyClass = Class.forName("android.media.audiopolicy.AudioPolicy")
-                AudioManager::class.java.getMethod("unregisterAudioPolicyAsyncStatic", policyClass)
-                    .apply { isAccessible = true }.invoke(null, registered)
+                val audio = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                AudioManager::class.java.getMethod("unregisterAudioPolicy", policyClass).invoke(audio, registered)
             }
         }
         policy = null
