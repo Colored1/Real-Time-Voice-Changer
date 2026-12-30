@@ -182,8 +182,29 @@ class MicInjector(private val context: Context) {
         val result = AudioManager::class.java.getMethod("registerAudioPolicy", policyClass).invoke(audio, built) as Int
         check(result == 0) { "this phone does not allow microphone injection (code $result)" }
         policy = built
-        return policyClass.getMethod("createAudioTrackSource", mixClass).invoke(built, mix) as AudioTrack?
+        val source = policyClass.getMethod("createAudioTrackSource", mixClass).invoke(built, mix) as AudioTrack?
             ?: error("no injection track")
+        if (source.state == AudioTrack.STATE_INITIALIZED) return source
+        // Android 16 rejects that track because it is created under the wrong
+        // package name. Rebuild it with the same routing attributes as the shell.
+        check(Build.VERSION.SDK_INT >= 34) { "the injection track could not be created" }
+        val attributes = source.audioAttributes
+        source.release()
+        val minimum = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val own = AudioTrack.Builder()
+            .setAudioAttributes(attributes)
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setSampleRate(RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .build(),
+            )
+            .setBufferSizeInBytes(max(minimum, CHUNK * 8))
+            .setContext(context)
+            .build()
+        check(own.state == AudioTrack.STATE_INITIALIZED) { "the injection track could not be created" }
+        return own
     }
 
     private fun release() {

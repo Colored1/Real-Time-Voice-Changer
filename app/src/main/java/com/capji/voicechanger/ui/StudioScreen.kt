@@ -277,8 +277,8 @@ private fun GameCard(state: UiState, toggle: () -> Unit) {
                 t("يعمل ✅ الآن افتح اللعبة وافتح المايك. سيسمعون الصوت المختار.",
                     "On ✅ Open your game and turn on its mic. They hear the selected voice.")
             } else {
-                t("يجعل الألعاب تسمع صوتك المغيَّر. يحتاج تطبيق Shizuku (بدون روت) وأندرويد 10 أو أحدث.",
-                    "Lets games hear your changed voice. Needs the Shizuku app (no root) and Android 10+.")
+                t("يجعل الألعاب تسمع صوتك المغيَّر. يحتاج تطبيق Shizuku (بدون روت) وأندرويد 13 أو أحدث.",
+                    "Lets games hear your changed voice. Needs the Shizuku app (no root) and Android 13+.")
             },
             fontSize = 13.sp, color = Color.Gray,
         )
